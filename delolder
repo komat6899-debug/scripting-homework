@@ -1,0 +1,130 @@
+#!/bin/bash
+
+# Функция для вывода справки
+show_help() {
+    cat << EOF
+Usage: delolder [-v|-d] N [--] dirs
+
+Delete files older than N days from specified directories.
+
+Options:
+  -v, --verbose    Verbose mode - show deleted files
+  -d, --dry-run    Dry run - show files to be deleted without actual deletion
+  --               End of options - treat remaining arguments as directories
+
+Examples:
+  delolder 10 -d tmp obj backup    Dry run for directories tmp, obj, backup
+  delolder 10 tmp obj -- backup -d Remove from tmp, obj, 'backup -d'
+
+Exit codes:
+  0 - success
+  1 - invalid arguments
+EOF
+}
+
+# Переменные
+VERBOSE=0
+DRY_RUN=0
+DAYS=""
+DIRECTORIES=()
+END_OF_OPTIONS=0
+
+# Обработка аргументов
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -v|--verbose)
+            VERBOSE=1
+            shift
+            ;;
+        -d|--dry-run)
+            DRY_RUN=1
+            shift
+            ;;
+        --help)
+            show_help
+            exit 0
+            ;;
+        --)
+            END_OF_OPTIONS=1
+            shift
+            ;;
+        -*)
+            if [[ $END_OF_OPTIONS -eq 0 ]]; then
+                echo "Error: Invalid option $1" >&2
+                show_help
+                exit 1
+            else
+                DIRECTORIES+=("$1")
+                shift
+            fi
+            ;;
+        *)
+            if [[ -z "$DAYS" ]]; then
+                if [[ "$1" =~ ^[0-9]+$ ]]; then
+                    DAYS="$1"
+                else
+                    echo "Error: Days parameter must be a number" >&2
+                    exit 1
+                fi
+            else
+                DIRECTORIES+=("$1")
+            fi
+            shift
+            ;;
+    esac
+done
+
+# Проверка обязательных параметров
+if [[ -z "$DAYS" ]]; then
+    echo "Error: Days parameter is required" >&2
+    show_help
+    exit 1
+fi
+
+if [[ ${#DIRECTORIES[@]} -eq 0 ]]; then
+    echo "Error: At least one directory is required" >&2
+    show_help
+    exit 1
+fi
+
+# Удаляем дубликаты из массива каталогов
+UNIQUE_DIRS=()
+for dir in "${DIRECTORIES[@]}"; do
+    if [[ ! " ${UNIQUE_DIRS[@]} " =~ " ${dir} " ]]; then
+        UNIQUE_DIRS+=("$dir")
+    fi
+done
+
+# Проверяем существование каталогов
+for dir in "${UNIQUE_DIRS[@]}"; do
+    if [[ ! -d "$dir" ]]; then
+        echo "Warning: Directory '$dir' does not exist" >&2
+    fi
+done
+
+# Формируем опции для find
+FIND_OPTS=()
+if [[ $VERBOSE -eq 1 || $DRY_RUN -eq 1 ]]; then
+    FIND_OPTS+=(-print)
+fi
+
+if [[ $DRY_RUN -eq 0 ]]; then
+    FIND_OPTS+=(-delete)
+fi
+
+# Выполняем поиск и удаление
+for dir in "${UNIQUE_DIRS[@]}"; do
+    if [[ -d "$dir" ]]; then
+        if [[ $VERBOSE -eq 1 ]]; then
+            echo "Processing directory: $dir"
+        fi
+        
+        find "$dir" -type f -mtime "+$DAYS" "${FIND_OPTS[@]}"
+        
+        if [[ $? -ne 0 ]]; then
+            echo "Error processing directory: $dir" >&2
+        fi
+    fi
+done
+
+exit 0

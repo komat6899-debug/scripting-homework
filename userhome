@@ -1,0 +1,81 @@
+#!/bin/bash
+
+# Функция для вывода справки
+show_help() {
+    cat << EOF
+Usage: userhome [-f file] username
+
+Find user's home directory in /etc/passwd or specified file.
+
+Options:
+  -f FILE    Use specified file instead of /etc/passwd
+  --help     Show this help message
+  --usage    Show usage information
+
+If username is not specified, current user is used.
+Exit codes:
+  0 - success
+  1 - user not found
+  2 - file not found
+EOF
+}
+
+# Переменные по умолчанию
+PASSWD_FILE="/etc/passwd"
+USERNAME=""
+
+# Обработка аргументов
+while [[ $# -gt 0 ]]; do
+    case $1 in
+        -f)
+            PASSWD_FILE="$2"
+            shift 2
+            ;;
+        --help|--usage)
+            show_help
+            exit 0
+            ;;
+        --)
+            shift
+            USERNAME="$1"
+            break
+            ;;
+        -*)
+            echo "Error: Unknown option $1" >&2
+            show_help
+            exit 1
+            ;;
+        *)
+            if [[ -z "$USERNAME" ]]; then
+                USERNAME="$1"
+            else
+                echo "Error: Too many arguments" >&2
+                show_help
+                exit 1
+            fi
+            shift
+            ;;
+    esac
+done
+
+# Если пользователь не указан, используем текущего
+if [[ -z "$USERNAME" ]]; then
+    USERNAME=$(whoami)
+fi
+
+# Проверка существования файла
+if [[ ! -f "$PASSWD_FILE" ]]; then
+    echo "Error: File '$PASSWD_FILE' not found" >&2
+    exit 2
+fi
+
+# Поиск пользователя и извлечение домашнего каталога
+HOME_DIR=$(grep "^$USERNAME:" "$PASSWD_FILE" | cut -d: -f6)
+
+if [[ -z "$HOME_DIR" ]]; then
+    echo "Error: User '$USERNAME' not found" >&2
+    exit 1
+fi
+
+echo "$HOME_DIR"
+exit 0
